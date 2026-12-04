@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import ConfigEntryType, async_setup_shade_platform
-from .api import MIN_VELOCITY
+from .api import MAX_VELOCITY, MIN_VELOCITY
 from .const import DOMAIN, LOGGER
 from .coordinator import PVCoordinator
 
@@ -40,7 +40,7 @@ class PowerViewVelocity(
     _attr_icon = "mdi:speedometer"
     _attr_mode = NumberMode.SLIDER
     _attr_native_min_value = 0
-    _attr_native_max_value = 100
+    _attr_native_max_value = MAX_VELOCITY
     _attr_native_step = 1
     _attr_entity_category = EntityCategory.CONFIG
 

@@ -180,6 +180,13 @@ KEEP_POSITION: Final[int] = 0x8000
 # half, 100 at full, and 100 is the top of the scale rather than a fraction of
 # a wider one. Measured on hardware; no vendor documentation describes it.
 #
+# That holds for hardwired shades. Battery Sonnette shades (type 53) keep
+# speeding up past 100: a full travel takes about 19 s at 0, 16.5 s at 100 and
+# 11.3 s at 160. The G3 gateway sends 0xa0 (160) for its own velocity 1.0 and
+# 0x64 (100) for 0.625, so 160 is the highest value the vendor puts on the
+# wire and the highest the entity offers.
+MAX_VELOCITY: Final[int] = 160
+
 # Lowest velocity the shade acts on, and the slowest it runs. The fallback
 # below it is a cliff rather than a ramp: 10 crawls, 9 is full speed, because
 # anything under the floor is treated as the "no velocity given" that 0 means.
