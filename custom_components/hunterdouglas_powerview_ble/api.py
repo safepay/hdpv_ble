@@ -176,16 +176,39 @@ CLOSED_POSITION: Final[int] = 0
 # checked there.
 KEEP_POSITION: Final[int] = 0x8000
 
-# The velocity byte is a linear percentage of full speed: 50 runs at about
-# half, 100 at full, and 100 is the top of the scale rather than a fraction of
-# a wider one. Measured on hardware; no vendor documentation describes it.
-#
-# Lowest velocity the shade acts on, and the slowest it runs. The fallback
-# below it is a cliff rather than a ramp: 10 crawls, 9 is full speed, because
-# anything under the floor is treated as the "no velocity given" that 0 means.
-# So 1-9 is a band of settings that read as slow and behave as fast, which is
-# why the entity snaps them up to this rather than leaving them selectable.
+# The velocity byte scales roughly linearly with speed up to 160 (0xa0), the
+# value a G3 gateway sends for its own full speed; 100 is only ~62.5% of that.
+# Verified on hardwired and type-53 battery shades; no vendor documentation
+# describes it.
+MAX_VELOCITY: Final[int] = 160
+
+# Lowest byte the shade acts on; below it a command is treated as the "no
+# velocity given" that 0 means (10 crawls, 9 runs at full speed). The velocity
+# entity presents a 0-100 percentage and maps it onto [MIN_VELOCITY,
+# MAX_VELOCITY] via velocity_to_wire, so no selectable value lands in that band.
 MIN_VELOCITY: Final[int] = 10
+
+
+def velocity_to_wire(percent: int) -> int:
+    """Map a 0-100 velocity percentage to the device velocity byte.
+
+    0 passes through as the wire's "no velocity given" sentinel. 1-100 map
+    linearly onto the usable band [MIN_VELOCITY, MAX_VELOCITY], so 1 is the
+    slowest speed the shade acts on and each step is distinct -- the ignored
+    1-9 byte range is never emitted and no slider position snaps to another.
+    """
+    if percent <= 0:
+        return 0
+    span = MAX_VELOCITY - MIN_VELOCITY
+    return MIN_VELOCITY + round((percent - 1) / 99 * span)
+
+
+def velocity_from_wire(wire: int) -> int:
+    """Map a device velocity byte back to the nearest 0-100 percentage."""
+    if wire < MIN_VELOCITY:
+        return 0
+    span = MAX_VELOCITY - MIN_VELOCITY
+    return 1 + round((wire - MIN_VELOCITY) / span * 99)
 
 
 class ShadeMove(NamedTuple):
