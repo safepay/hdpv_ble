@@ -148,13 +148,15 @@ Platform | Entity | Notes
 `cover` | Shade | Position, and tilt where supported. 100% is open
 `cover` | Top rail / Bottom rail | Top-down/bottom-up shades only — one entity per rail
 `cover` | Combined / Front / Rear | Dual-fabric shades only — see [Dual-fabric shades](#dual-fabric-shades)
-`number` | Velocity | Movement speed as a percentage: 10 is slowest, 100 fastest, 0 leaves it to the shade. Configuration entity
+`number` | Velocity | Movement speed, 0–100% of the shade's maximum. 0 is the default. Configuration entity
 `button` | Identify | Flashes the LED and beeps three times
 `sensor` | Battery | 100% (full), 50%, 20%, 0% (empty). Disabled on shades detected as hardwired
 `sensor` | Signal strength | BLE RSSI, in dBm. Diagnostic entity
 `binary_sensor` | Charging | On while the battery is charging. Disabled on shades detected as hardwired
 `binary_sensor` | Clock reset required | Diagnostic, `problem` device class
 `binary_sensor` | Mode reset required | Diagnostic, `problem` device class
+
+Velocity 0, the default, leaves the speed to the shade; 1–100% overrides the default.
 
 ## Supported shades
 
