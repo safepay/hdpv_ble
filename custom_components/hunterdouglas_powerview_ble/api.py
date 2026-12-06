@@ -11,7 +11,7 @@ from bleak import BleakClient
 from bleak.backends.device import BLEDevice
 from bleak.exc import BleakError
 from bleak.uuids import normalize_uuid_str
-from bleak_retry_connector import establish_connection
+from bleak_retry_connector import clear_cache, establish_connection
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.ciphers.base import (
     AEADDecryptionContext,
@@ -828,8 +828,11 @@ class PowerViewBLE:
         try:
             await self._open_link()
         except (BleakError, TimeoutError):
-            # A failed handshake can leave BlueZ with a half-built device; a
-            # second attempt from scratch usually clears it.
+            # A failed handshake can leave BlueZ with a half-built device, and
+            # a stale cached GATT table makes start_notify raise "characteristic
+            # not found" however often we retry. Drop the cache so the retry
+            # rediscovers the services from scratch.
+            await clear_cache(self._ble_device.address)
             await self._open_link()
         LOGGER.debug("%s connect took %is", self.name, time.time() - start)
 
