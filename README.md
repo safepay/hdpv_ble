@@ -2,7 +2,7 @@
 
 [![GitHub Release](https://img.shields.io/github/v/release/safepay/hdpv_ble)](https://github.com/safepay/hdpv_ble/releases)
 [![License](https://img.shields.io/github/license/safepay/hdpv_ble)](https://github.com/safepay/hdpv_ble/blob/main/LICENSE)
-[![HACS](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/hacs/integration)
+[![Home Assistant Marketplace](https://img.shields.io/badge/Home%20Assistant%20Marketplace-Custom-orange.svg)](https://github.com/hacs/integration)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2024.11.0+-blue.svg)](https://www.home-assistant.io/)
 
 Control Hunter Douglas PowerView shades from Home Assistant over Bluetooth LE.
@@ -22,13 +22,13 @@ the way the PowerView app does.
 
 ## Installation
 
-### Via HACS
+### Via the Home Assistant Marketplace
 
-1. In HACS, click the three dots and choose **Custom repositories**.
+1. In the Home Assistant Marketplace, click the three dots and choose **Custom repositories**.
 2. Add `https://github.com/safepay/hdpv_ble` with category **Integration**.
 3. Click **Install**, then restart Home Assistant.
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=safepay&repository=hdpv_ble&category=Integration)
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=safepay&repository=hdpv_ble&category=Integration)
 
 ### Manual
 
@@ -59,7 +59,7 @@ the home key into its source, so it is sitting in your installed copy.
    escapes; the setup form takes that form as-is.
 2. Delete every existing "Hunter Douglas PowerView (BLE)" entry under
    **Settings → Devices & Services**.
-3. Remove `patman15/hdpv_ble` in HACS.
+3. Remove `patman15/hdpv_ble` in the Home Assistant Marketplace.
 4. Install this repository and restart Home Assistant.
 5. Paste the home key into the **HomeKey** field when your rediscovered shades
    prompt for it.
@@ -287,5 +287,5 @@ dual-rail shades and diagnostics are all new.
 Licensed under the Apache License 2.0 — see [LICENSE](LICENSE). The shade
 emulator in [`emu/`](emu/) is the exception: GPLv2, as a derivative of the
 ESP32 sketch and, for the Linux port, of BlueZ's example scripts. It is a
-development tool, not part of what HACS installs — see
+development tool, not part of what the Home Assistant Marketplace installs — see
 [`emu/README.md`](emu/README.md).
