@@ -89,6 +89,8 @@ SHADE_TYPE: Final[dict[int, str]] = {
     55: "Vertical Slats, Right Stack",
     56: "Vertical Slats, Split Stack",
     62: "Venetian, Tilt Anywhere",
+    74: "Luminette, Left Stack",  # issue #83; not in aiopvapi/openHAB
+    75: "Luminette, Right Stack",  # issue #83; not in aiopvapi/openHAB
     100: "Venetian Wood Blinds, Tilt Anywhere",  # issue #66; not in aiopvapi/openHAB
     103: "Designer Banded, Tilt Anywhere",
     # duolite (dual overlapping fabrics)
@@ -120,6 +122,11 @@ SHADE_CAPABILITIES: Final[dict[int, ShadeCapability]] = {
     55: ShadeCapability(has_tilt=True),
     56: ShadeCapability(has_tilt=True),
     62: ShadeCapability(has_tilt=True),
+    # Luminette Privacy Sheers: vertical sheers whose vanes rotate on the tilt
+    # axis (confirmed on hardware -- a type-75 shade advertised tilt 61 at
+    # position 0). Left/right stack mirrors Vertical Slats 54/55; issue #83.
+    74: ShadeCapability(has_tilt=True),
+    75: ShadeCapability(has_tilt=True),
     100: ShadeCapability(has_tilt=True),
     103: ShadeCapability(has_tilt=True),
     # tilt only (no position movement)
