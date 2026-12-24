@@ -374,6 +374,8 @@ class PVCoordinator(PassiveBluetoothDataUpdateCoordinator):
             return
         if time.monotonic() - self._power_status_at < self._POWER_STATUS_REFRESH_S:
             return
+        # count the interval from the attempt, so a failed read still backs off
+        self._power_status_at = time.monotonic()
         self._power_status_task = self.hass.async_create_background_task(
             self._refresh_power_status_safe(),
             name=f"pvble_power_status_{self.address}",
