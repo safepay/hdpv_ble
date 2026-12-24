@@ -261,6 +261,18 @@ def decode_power_type(payload: bytes) -> int | None:
     return int(payload[1])
 
 
+def decode_battery_detail(payload: bytes) -> int | None:
+    """Return byte 2 of a 0xFFDE reply as a battery %, or None.
+
+    None for a non-standard frame or a value over 100, so the caller keeps the
+    coarse advertised level. Unverified below ~48.
+    """
+    if len(payload) != POWER_STATUS_LEN or payload[0] != _POWER_STATUS_OK:
+        return None
+    detail = int(payload[2])
+    return detail if detail <= 100 else None
+
+
 POWER_LEVELS: Final[dict[int, int]] = {
     3: 100,  # 3 = 100% to 51% power remaining (also reported by hardwired)
     2: 50,  # 2 = 50% to 21% power remaining

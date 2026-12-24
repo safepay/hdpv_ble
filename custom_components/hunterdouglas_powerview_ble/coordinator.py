@@ -29,6 +29,7 @@ from .api import (
     SHADE_TYPE,
     PowerViewBLE,
     ShadeCapability,
+    decode_battery_detail,
     decode_power_type,
     get_shade_capabilities,
 )
@@ -70,6 +71,10 @@ class PVCoordinator(PassiveBluetoothDataUpdateCoordinator):
     # current, so an out-of-range shade doesn't keep showing a stale position.
     _STALE_AFTER_S: Final[float] = 300.0
 
+    # Byte 2 of the 0xFFDE reply is a finer charge level than the advert's
+    # 2-bit code; poll it slowly, battery shades only.
+    _POWER_STATUS_REFRESH_S: Final[float] = 2 * 3600
+
     def __init__(
         self,
         hass: HomeAssistant,
@@ -99,6 +104,9 @@ class PVCoordinator(PassiveBluetoothDataUpdateCoordinator):
         self._solar_day: date | None = None
         self._solar: tuple[dt_time, dt_time] | None = None
         self._power_type: int | None = None
+        self._power_status: bytes | None = None
+        self._power_status_at: float = 0.0
+        self._power_status_task: asyncio.Task[None] | None = None
 
         LOGGER.debug(
             "Initializing coordinator for %s (%s)",
@@ -209,6 +217,18 @@ class PVCoordinator(PassiveBluetoothDataUpdateCoordinator):
         """
         return self._power_type not in POWER_TYPE_HARDWIRED
 
+    @property
+    def battery_detail(self) -> int | None:
+        """Fine battery % from the cached 0xFFDE reply, or None if unread."""
+        if self._power_status is None:
+            return None
+        return decode_battery_detail(self._power_status)
+
+    def _store_power_status(self, payload: bytes) -> None:
+        """Cache a 0xFFDE reply with its arrival time."""
+        self._power_status = payload
+        self._power_status_at = time.monotonic()
+
     async def query_power_type(self) -> int | None:
         """Probe the power type over GATT, returning None if it cannot be read.
 
@@ -220,6 +240,7 @@ class PVCoordinator(PassiveBluetoothDataUpdateCoordinator):
         except (BleakError, TimeoutError) as ex:
             LOGGER.debug("%s: power status query failed: %s", self.name, ex)
             return None
+        self._store_power_status(payload)
         self._power_type = decode_power_type(payload)
         LOGGER.debug(
             "%s: power status %s, power type %s",
@@ -339,6 +360,36 @@ class PVCoordinator(PassiveBluetoothDataUpdateCoordinator):
             self._refresh_dev_info_safe(), name=f"pvble_dev_info_{self.address}"
         )
 
+    def _maybe_refresh_power_status(self) -> None:
+        """Schedule a background 0xFFDE poll for a battery shade if stale.
+
+        Battery shades only, one poll at a time, skipped without a key or while
+        the cache is fresh. Advert-driven, so it runs only when in range.
+        """
+        if not self.battery_powered:
+            return
+        if self.api.encrypted and not self.api.has_key:
+            return
+        if self._power_status_task is not None and not self._power_status_task.done():
+            return
+        if time.monotonic() - self._power_status_at < self._POWER_STATUS_REFRESH_S:
+            return
+        # count the interval from the attempt, so a failed read still backs off
+        self._power_status_at = time.monotonic()
+        self._power_status_task = self.hass.async_create_background_task(
+            self._refresh_power_status_safe(),
+            name=f"pvble_power_status_{self.address}",
+        )
+
+    async def _refresh_power_status_safe(self) -> None:
+        """Poll the 0xFFDE reply and, on success, re-render the battery sensor."""
+        try:
+            self._store_power_status(await self.api.query_power_status())
+        except (BleakError, TimeoutError) as ex:
+            LOGGER.debug("%s: power status refresh failed: %s", self.name, ex)
+            return
+        self.async_update_listeners()
+
     @property
     def device_info(self) -> DeviceInfo:
         """Return detailed device information for GUI."""
@@ -375,6 +426,8 @@ class PVCoordinator(PassiveBluetoothDataUpdateCoordinator):
         LOGGER.debug("%s: shutting down shade", self.name)
         if self._dev_info_task is not None and not self._dev_info_task.done():
             self._dev_info_task.cancel()
+        if self._power_status_task is not None and not self._power_status_task.done():
+            self._power_status_task.cancel()
         self.hass.async_create_task(self.api.disconnect())
         super()._async_stop()
 
@@ -415,6 +468,7 @@ class PVCoordinator(PassiveBluetoothDataUpdateCoordinator):
                 self.api.solar = self._solar_times()
                 self._v2_seen = True
                 self._maybe_refresh_dev_info()
+                self._maybe_refresh_power_status()
 
         if new_data != self.data:
             self.data = new_data
