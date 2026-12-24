@@ -1,6 +1,6 @@
 """Platform for sensor integration."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from bleak.exc import BleakError
@@ -17,8 +17,9 @@ from homeassistant.const import (
     SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
     EntityCategory,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_call_later
 
 from . import ConfigEntryType, async_setup_shade_platform
 from .api import decode_power_type
@@ -33,6 +34,10 @@ from .coordinator import PVCoordinator
 # which keep should_poll False.
 SCAN_INTERVAL = timedelta(hours=2)
 PARALLEL_UPDATES = 1
+
+# After a failed or skipped read, retry in minutes instead of waiting a full
+# SCAN_INTERVAL, then return to the slow cadence once a read succeeds.
+_RETRY_INTERVAL = timedelta(minutes=5)
 
 SENSOR_TYPES: list[SensorEntityDescription] = [
     SensorEntityDescription(
@@ -133,6 +138,7 @@ class PVPowerStatusSensor(
         self._attr_unique_id = f"{DOMAIN}-{unique_id}-{ATTR_POWER_STATUS}"
         self._attr_device_info = coord.device_info
         self._payload: bytes | None = None
+        self._retry_unsub: CALLBACK_TYPE | None = None
         super().__init__(coord)
 
     @property
@@ -140,11 +146,22 @@ class PVPowerStatusSensor(
         """Poll this one entity; the rest of the integration stays passive."""
         return True
 
+    async def async_added_to_hass(self) -> None:
+        """Read once on add rather than waiting a full SCAN_INTERVAL."""
+        await super().async_added_to_hass()
+        self.async_schedule_update_ha_state(force_refresh=True)
+
     async def async_update(self) -> None:
-        """Read the raw 0xFFDE reply, caching None when it can't be read."""
+        """Read the raw 0xFFDE reply, retrying soon when it can't be read."""
         api = self.coordinator.api
         if api.encrypted and not api.has_key:
+            # no key: retrying cannot help
             self._payload = None
+            self._cancel_retry()
+            return
+        if not self.coordinator.device_present:
+            self._payload = None
+            self._schedule_retry()
             return
         try:
             self._payload = await api.query_power_status()
@@ -153,6 +170,30 @@ class PVPowerStatusSensor(
                 "%s: power status poll failed: %s", self.coordinator.friendly_name, ex
             )
             self._payload = None
+            self._schedule_retry()
+            return
+        self._cancel_retry()
+
+    def _schedule_retry(self) -> None:
+        if self._retry_unsub is None:
+            self._retry_unsub = async_call_later(
+                self.hass, _RETRY_INTERVAL, self._retry
+            )
+
+    @callback
+    def _retry(self, _now: datetime) -> None:
+        self._retry_unsub = None
+        self.async_schedule_update_ha_state(force_refresh=True)
+
+    def _cancel_retry(self) -> None:
+        if self._retry_unsub is not None:
+            self._retry_unsub()
+            self._retry_unsub = None
+
+    async def async_will_remove_from_hass(self) -> None:
+        """Drop any pending retry so it cannot fire after removal."""
+        self._cancel_retry()
+        await super().async_will_remove_from_hass()
 
     @property
     def native_value(self) -> str | None:  # type: ignore[reportIncompatibleVariableOverride]
