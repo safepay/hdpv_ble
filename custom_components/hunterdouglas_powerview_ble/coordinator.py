@@ -401,6 +401,12 @@ class PVCoordinator(PassiveBluetoothDataUpdateCoordinator):
             )
             if decoded:
                 new_data.update(decoded)
+                # Power code sags under motor load; hold the resting level
+                # through a move (issue #75).
+                if decoded.get("is_opening") or decoded.get("is_closing"):
+                    resting = self.data.get("battery_level")
+                    if resting is not None:
+                        new_data["battery_level"] = resting
                 self.api.encrypted = bool(decoded.get("home_id"))
                 self._warn_if_no_key()
                 # Drives whether the next connection carries a clock update,
