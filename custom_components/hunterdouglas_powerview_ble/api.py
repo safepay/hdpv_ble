@@ -884,12 +884,16 @@ class PowerViewBLE:
             LOGGER.debug("%s: dropping link failed: %s", self.name, ex)
 
     async def disconnect(self) -> None:
-        """Disconnect the device and stop notifications."""
+        """Disconnect the device and stop notifications. Best effort."""
 
         if self.is_connected:
             LOGGER.debug("Disconnecting device %s", self.name)
             try:
                 self._data_event.clear()
-                await self._client.disconnect()
-            except BleakError:
-                LOGGER.warning("Disconnect failed!")
+                # ESPHome raises a bare TimeoutError, not a BleakError, when
+                # the proxy never answers; this runs fire-and-forget, so it
+                # must swallow both.
+                async with asyncio.timeout(TIMEOUT * 2):
+                    await self._client.disconnect()
+            except (BleakError, TimeoutError) as ex:
+                LOGGER.warning("%s: disconnect failed: %s", self.name, ex)
