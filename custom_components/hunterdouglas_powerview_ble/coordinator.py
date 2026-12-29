@@ -57,6 +57,20 @@ def shade_id_for(ble_device: BLEDevice) -> str:
     return ble_device.address
 
 
+def device_for_shade(
+    hass: HomeAssistant, config_entry_id: str, identifier: tuple[str, str]
+) -> dr.DeviceEntry | None:
+    """Return a device this entry owns by one identifier, or None.
+
+    Scoped to the config entry instead of ``async_get_device(identifiers=)``,
+    whose lookup is deprecated now identifiers are not unique across entries.
+    """
+    for device in dr.async_entries_for_config_entry(dr.async_get(hass), config_entry_id):
+        if identifier in device.identifiers:
+            return device
+    return None
+
+
 class PVCoordinator(PassiveBluetoothDataUpdateCoordinator):
     """Update coordinator for a single PowerView shade."""
 
@@ -75,9 +89,11 @@ class PVCoordinator(PassiveBluetoothDataUpdateCoordinator):
         hass: HomeAssistant,
         ble_device: BLEDevice,
         data: dict[str, Any],
+        config_entry_id: str,
         friendly_name: str | None = None,
     ) -> None:
         """Initialize the shade data coordinator."""
+        self._config_entry_id = config_entry_id
         # A shade with no local name in its advertisement is not something we
         # have seen, but an assert here died inside a fire-and-forget setup
         # task and took the shade with it. The address is always available.
@@ -123,6 +139,11 @@ class PVCoordinator(PassiveBluetoothDataUpdateCoordinator):
         return self._shade_id
 
     @property
+    def config_entry_id(self) -> str:
+        """Return the id of the config entry that owns this shade."""
+        return self._config_entry_id
+
+    @property
     def unique_id_stem(self) -> str:
         """Return `shade_id` in the form entity unique IDs have always used.
 
@@ -160,10 +181,11 @@ class PVCoordinator(PassiveBluetoothDataUpdateCoordinator):
         # Any open link is to an address that no longer answers.
         self.hass.async_create_task(self.api.disconnect())
 
-        reg = dr.async_get(self.hass)
-        device = reg.async_get_device(identifiers={(DOMAIN, self._shade_id)})
+        device = device_for_shade(
+            self.hass, self._config_entry_id, (DOMAIN, self._shade_id)
+        )
         if device is not None:
-            reg.async_update_device(
+            dr.async_get(self.hass).async_update_device(
                 device.id,
                 new_identifiers={
                     (DOMAIN, self._shade_id),
@@ -283,11 +305,12 @@ class PVCoordinator(PassiveBluetoothDataUpdateCoordinator):
             self._push_device_registry_update()
 
     def _push_device_registry_update(self) -> None:
-        reg = dr.async_get(self.hass)
-        device = reg.async_get_device(identifiers={(DOMAIN, self._shade_id)})
+        device = device_for_shade(
+            self.hass, self._config_entry_id, (DOMAIN, self._shade_id)
+        )
         if device is None:
             return
-        reg.async_update_device(
+        dr.async_get(self.hass).async_update_device(
             device.id,
             sw_version=self.dev_details.get("sw_rev"),
             hw_version=self.dev_details.get("hw_rev"),
