@@ -34,7 +34,7 @@ from homeassistant.helpers.redact import async_redact_data
 from . import ConfigEntryType
 from .api import V2_RECORD_LEN, ShadeCmd
 from .const import CONF_HOME_KEY, CONF_HUB_URL, DOMAIN, MFCT_ID
-from .coordinator import PVCoordinator
+from .coordinator import PVCoordinator, device_for_shade
 
 # home_key is the AES key that drives the shades, home_id identifies the
 # PowerView network, and a serial number identifies the owner's hardware. None
@@ -153,7 +153,7 @@ def _entities(hass: HomeAssistant, coord: PVCoordinator) -> list[dict[str, Any]]
 
     An empty list is itself the first of those answers.
     """
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, coord.shade_id)})
+    device = device_for_shade(hass, coord.config_entry_id, (DOMAIN, coord.shade_id))
     if device is None:
         return []
 

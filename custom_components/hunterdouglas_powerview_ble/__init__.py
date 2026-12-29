@@ -43,7 +43,7 @@ from .const import (
     MFCT_ID,
     SIGNAL_NEW_SHADE,
 )
-from .coordinator import PVCoordinator, shade_id_for
+from .coordinator import PVCoordinator, device_for_shade, shade_id_for
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -214,7 +214,9 @@ def _is_shade_advert(service_info: BluetoothServiceInfoBleak) -> bool:
     return len(service_info.manufacturer_data.get(MFCT_ID, b"")) == V2_RECORD_LEN
 
 
-def _migrate_legacy_identity(hass: HomeAssistant, address: str, shade_id: str) -> None:
+def _migrate_legacy_identity(
+    hass: HomeAssistant, config_entry_id: str, address: str, shade_id: str
+) -> None:
     """Re-key an existing device and its entities off the Bluetooth address.
 
     Runs when a shade is first set up, which is the only moment both halves of
@@ -231,11 +233,10 @@ def _migrate_legacy_identity(hass: HomeAssistant, address: str, shade_id: str) -
     if shade_id == address:
         return  # nameless shade: its identity is the address either way
 
-    dev_reg = dr.async_get(hass)
-    if dev_reg.async_get_device(identifiers={(DOMAIN, shade_id)}) is not None:
+    if device_for_shade(hass, config_entry_id, (DOMAIN, shade_id)) is not None:
         return  # already migrated, or a duplicate device already holds the name
 
-    device = dev_reg.async_get_device(identifiers={(DOMAIN, address)})
+    device = device_for_shade(hass, config_entry_id, (DOMAIN, address))
     if device is None:
         return  # not seen before, so it gets the new identity from the start
 
@@ -256,7 +257,7 @@ def _migrate_legacy_identity(hass: HomeAssistant, address: str, shade_id: str) -
             continue  # a duplicate device got there first; leave this one be
         ent_reg.async_update_entity(ent.entity_id, new_unique_id=new_unique_id)
 
-    dev_reg.async_update_device(
+    dr.async_get(hass).async_update_device(
         device.id,
         new_identifiers={(DOMAIN, shade_id), (BLUETOOTH_DOMAIN, address)},
     )
@@ -294,13 +295,15 @@ async def _async_setup_shade(
         known.async_retarget(ble_device)
         return
 
-    _migrate_legacy_identity(hass, address, shade_id)
+    _migrate_legacy_identity(hass, entry.entry_id, address, shade_id)
 
     friendly_name = _resolve_friendly_name(
         hass, entry, service_info, shade_id, hub.names.get(service_info.name)
     )
 
-    coordinator = PVCoordinator(hass, ble_device, entry.data.copy(), friendly_name)
+    coordinator = PVCoordinator(
+        hass, ble_device, entry.data.copy(), entry.entry_id, friendly_name
+    )
 
     entry.runtime_data[shade_id] = coordinator
     entry.async_on_unload(coordinator.async_start())
