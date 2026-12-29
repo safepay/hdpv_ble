@@ -368,7 +368,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntryType) -> bool
             MFCT_ID in service_info.manufacturer_data
             and UUID in service_info.service_uuids
         ):
-            hass.async_create_task(_async_setup_shade(hass, entry, service_info, hub))
+            entry.async_create_background_task(
+                hass,
+                _async_setup_shade(hass, entry, service_info, hub),
+                name=f"{DOMAIN} setup {service_info.address}",
+            )
 
     # Register for future BLE discoveries
     def _async_discovered_device(
@@ -386,7 +390,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntryType) -> bool
             coord.address == service_info.address
             for coord in entry.runtime_data.values()
         ):
-            hass.async_create_task(_async_setup_shade(hass, entry, service_info, hub))
+            entry.async_create_background_task(
+                hass,
+                _async_setup_shade(hass, entry, service_info, hub),
+                name=f"{DOMAIN} setup {service_info.address}",
+            )
 
     entry.async_on_unload(
         bluetooth.async_register_callback(
