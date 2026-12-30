@@ -1,7 +1,7 @@
 """Home Assistant coordinator for Hunter Douglas PowerView (BLE) integration."""
 
 import asyncio
-from datetime import date, time as dt_time
+from datetime import date, datetime, time as dt_time, timedelta
 import time
 from typing import Any, Final
 
@@ -21,6 +21,7 @@ from homeassistant.helpers.device_registry import (
     DeviceInfo,
     format_mac,
 )
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.util import dt as dt_util
 
@@ -74,6 +75,10 @@ class PVCoordinator(PassiveBluetoothDataUpdateCoordinator):
     # Byte 2 of the 0xFFDE reply is a finer charge level than the advert's
     # 2-bit code; poll it slowly, battery shades only.
     _POWER_STATUS_REFRESH_S: Final[float] = 2 * 3600
+    # Home Assistant stops delivering unchanged adverts, so the advert handler
+    # can go hours without running for an idle shade. This timer drives the
+    # refresh anyway; the freshness window above still decides when it polls.
+    _POWER_STATUS_TICK_S: Final[float] = 600
 
     def __init__(
         self,
@@ -105,7 +110,10 @@ class PVCoordinator(PassiveBluetoothDataUpdateCoordinator):
         self._solar: tuple[dt_time, dt_time] | None = None
         self._power_type: int | None = None
         self._power_status: bytes | None = None
-        self._power_status_at: float = 0.0
+        # -inf, not 0.0: at boot time.monotonic() is only a few seconds, so a
+        # 0.0 start made the first poll look fresh and the sensor sat on the
+        # coarse level until the window elapsed. -inf forces the first poll.
+        self._power_status_at: float = float("-inf")
         self._power_status_task: asyncio.Task[None] | None = None
 
         LOGGER.debug(
@@ -360,19 +368,26 @@ class PVCoordinator(PassiveBluetoothDataUpdateCoordinator):
             self._refresh_dev_info_safe(), name=f"pvble_dev_info_{self.address}"
         )
 
-    def _maybe_refresh_power_status(self) -> None:
+    def _maybe_refresh_power_status(self, force: bool = False) -> None:
         """Schedule a background 0xFFDE poll for a battery shade if stale.
 
-        Battery shades only, one poll at a time, skipped without a key or while
-        the cache is fresh. Advert-driven, so it runs only when in range.
+        Battery shades only, one poll at a time, skipped without a key, when
+        the shade isn't reachable, or while the cache is fresh. `force` skips
+        only the freshness check, for when the coarse code has just moved and
+        the fine value should catch up without waiting out the window.
         """
         if not self.battery_powered:
+            return
+        if not self.device_present:
             return
         if self.api.encrypted and not self.api.has_key:
             return
         if self._power_status_task is not None and not self._power_status_task.done():
             return
-        if time.monotonic() - self._power_status_at < self._POWER_STATUS_REFRESH_S:
+        if (
+            not force
+            and time.monotonic() - self._power_status_at < self._POWER_STATUS_REFRESH_S
+        ):
             return
         # count the interval from the attempt, so a failed read still backs off
         self._power_status_at = time.monotonic()
@@ -421,6 +436,29 @@ class PVCoordinator(PassiveBluetoothDataUpdateCoordinator):
             self.hass, self.address, connectable=True
         )
 
+    @callback
+    def _async_start(self) -> None:
+        """Subscribe to adverts and arm the idle power-status timer.
+
+        Appending the timer's unsub to the base class's `_on_stop` ties it to
+        the subscription lifecycle: a retarget (base `_async_stop` then
+        `_async_start`) re-arms it at the new address, and a full unload
+        cancels it. The tick is a no-op on shades that don't poll.
+        """
+        super()._async_start()
+        self._on_stop.append(
+            async_track_time_interval(
+                self.hass,
+                self._async_power_status_tick,
+                timedelta(seconds=self._POWER_STATUS_TICK_S),
+            )
+        )
+
+    @callback
+    def _async_power_status_tick(self, now: datetime) -> None:
+        """Drive the power-status refresh without waiting for an advert."""
+        self._maybe_refresh_power_status()
+
     def _async_stop(self) -> None:
         """Shutdown coordinator and any connection."""
         LOGGER.debug("%s: shutting down shade", self.name)
@@ -467,8 +505,17 @@ class PVCoordinator(PassiveBluetoothDataUpdateCoordinator):
                 self.api.clock_reset = bool(decoded.get("reset_clock"))
                 self.api.solar = self._solar_times()
                 self._v2_seen = True
+                # Pull the fine value forward on a coarse-code change (compared
+                # after the motion-sag hold above, so a move -- which only
+                # restores the resting level -- doesn't count) or when the
+                # charge cable goes in or out, so the % tracks a charge.
+                battery_event = new_data.get("battery_level") != self.data.get(
+                    "battery_level"
+                ) or new_data.get("battery_charging") != self.data.get(
+                    "battery_charging"
+                )
                 self._maybe_refresh_dev_info()
-                self._maybe_refresh_power_status()
+                self._maybe_refresh_power_status(force=battery_event)
 
         if new_data != self.data:
             self.data = new_data
