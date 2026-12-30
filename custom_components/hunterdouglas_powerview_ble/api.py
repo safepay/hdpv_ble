@@ -261,6 +261,18 @@ def decode_power_type(payload: bytes) -> int | None:
     return int(payload[1])
 
 
+def decode_battery_detail(payload: bytes) -> int | None:
+    """Return byte 2 of a 0xFFDE reply as a battery %, or None.
+
+    None for a non-standard frame or a value over 100, so the caller keeps the
+    coarse advertised level. Unverified below ~48.
+    """
+    if len(payload) != POWER_STATUS_LEN or payload[0] != _POWER_STATUS_OK:
+        return None
+    detail = int(payload[2])
+    return detail if detail <= 100 else None
+
+
 POWER_LEVELS: Final[dict[int, int]] = {
     3: 100,  # 3 = 100% to 51% power remaining (also reported by hardwired)
     2: 50,  # 2 = 50% to 21% power remaining
@@ -530,7 +542,10 @@ class PowerViewBLE:
             "type_id": int(data[2]),
             "is_opening": bool(flags == 0x2),
             "is_closing": bool(flags == 0x1),
-            "battery_charging": bool(flags == 0x3),  # observed
+            # Bit 3 of byte 8 tracks the charge cable. The old data[3] flag
+            # fired on motor stall at end of travel; this reads "cable
+            # present", which stays set at a full battery.
+            "battery_charging": bool(data[8] & 0x08),
             "battery_level": POWER_LEVELS[(data[8] >> 6)],
             "reset_mode": bool(data[8] & 0x1),
             "reset_clock": bool(data[8] & 0x2),

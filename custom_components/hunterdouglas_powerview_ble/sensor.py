@@ -65,7 +65,10 @@ def _add_entities(
     """Create sensor entities for a single shade coordinator."""
     stem = coordinator.unique_id_stem
     entities: list[SensorEntity] = [
-        PVSensor(coordinator, descr, stem) for descr in SENSOR_TYPES
+        (PVBatterySensor if descr.key == ATTR_BATTERY_LEVEL else PVSensor)(
+            coordinator, descr, stem
+        )
+        for descr in SENSOR_TYPES
     ]
     entities.append(PVPowerStatusSensor(coordinator, stem))
     async_add_entities(entities)
@@ -114,6 +117,32 @@ class PVSensor(PassiveBluetoothCoordinatorEntity[PVCoordinator], SensorEntity): 
         ):
             return None
         return self.coordinator.data.get(self.entity_description.key)
+
+
+class PVBatterySensor(PVSensor):
+    """Battery sensor using the fine byte-2 charge level.
+
+    Reports byte 2 when a 0xFFDE reply has been read, the coarse advertised
+    level otherwise, so it is never less available than the advert alone.
+    """
+
+    @property
+    def native_value(self) -> int | float | None:  # type: ignore[reportIncompatibleVariableOverride]
+        """Fine charge level when known, else the coarse advertised level."""
+        if not self.coordinator.data_available:
+            return None
+        detail = self.coordinator.battery_detail
+        if detail is not None:
+            return detail
+        return self.coordinator.data.get(ATTR_BATTERY_LEVEL)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Expose the coarse advertised level beside the fine value."""
+        if not self.coordinator.data_available:
+            return None
+        coarse = self.coordinator.data.get(ATTR_BATTERY_LEVEL)
+        return None if coarse is None else {"advertised_level": coarse}
 
 
 class PVPowerStatusSensor(
