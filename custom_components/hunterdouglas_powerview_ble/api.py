@@ -542,7 +542,10 @@ class PowerViewBLE:
             "type_id": int(data[2]),
             "is_opening": bool(flags == 0x2),
             "is_closing": bool(flags == 0x1),
-            "battery_charging": bool(flags == 0x3),  # observed
+            # Bit 3 of byte 8 tracks the charge cable. The old data[3] flag
+            # fired on motor stall at end of travel; this reads "cable
+            # present", which stays set at a full battery.
+            "battery_charging": bool(data[8] & 0x08),
             "battery_level": POWER_LEVELS[(data[8] >> 6)],
             "reset_mode": bool(data[8] & 0x1),
             "reset_clock": bool(data[8] & 0x2),
